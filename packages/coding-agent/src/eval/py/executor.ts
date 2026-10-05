@@ -6,6 +6,7 @@ import type { ArtifactAllocator } from "../../tools/streaming-output";
 import type { Settings } from "../../config/settings";
 import type { ToolSession } from "../../tools";
 import { formatTimeoutNotice } from "../../tools/details/bash";
+import { resolveNativeJudgeDescriptor, type NativeJudgeDescriptor } from "../../judgment";
 import {
 	abortReasonError,
 	buildManagedKernelEnv,
@@ -142,6 +143,11 @@ export interface PythonExecutorOptions {
 	bridge?: { url: string; token: string };
 	/** @internal Host collector and writer route for this Python cell. */
 	touchLog?: CellTouchLog;
+	/**
+	 * @internal Resolved native judge transport, set by `executePython`; exported
+	 * to the kernel as `PI_JUDGE_DIRECT` so `judge`/`judge_batch` skip the bridge.
+	 */
+	judgeDirect?: NativeJudgeDescriptor;
 }
 
 export interface PythonKernelExecutor {
@@ -427,6 +433,27 @@ async function ensureToolBridge(options: PythonExecutorOptions): Promise<void> {
 	}
 }
 
+/**
+ * Resolve the judge role's primary native candidate once per execution. Left
+ * unset when the session has no model registry or the chain does not lead with
+ * a native judge (those keep host-side fallbacks over the bridge).
+ */
+async function ensureDirectJudge(options: PythonExecutorOptions): Promise<void> {
+	const session = options.toolSession;
+	if (!session || !session.modelRegistry || options.judgeDirect) return;
+	try {
+		options.judgeDirect = await resolveNativeJudgeDescriptor({
+			settings: session.settings,
+			registry: session.modelRegistry,
+			sessionId: session.getSessionId?.() ?? undefined,
+		});
+	} catch (err) {
+		logger.warn("Failed to resolve direct judge transport", {
+			error: err instanceof Error ? err.message : String(err),
+		});
+	}
+}
+
 async function executePerCall(code: string, cwd: string, options: PythonExecutorOptions): Promise<PythonResult> {
 	if (options.bridge && !options.bridgeSessionId) {
 		options.bridgeSessionId = `py-bridge:${crypto.randomUUID()}`;
@@ -610,6 +637,7 @@ export async function executePython(code: string, options?: PythonExecutorOption
 		}
 		await ensureKernelAvailable(cwd, executionOptions);
 		await ensureToolBridge(executionOptions);
+		await ensureDirectJudge(executionOptions);
 
 		const kernelMode = executionOptions.kernelMode ?? "session";
 		if (kernelMode === "per-call") {
