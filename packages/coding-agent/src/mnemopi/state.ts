@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import * as fs from "node:fs/promises";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type {
 	MemoryFacadeStats,
