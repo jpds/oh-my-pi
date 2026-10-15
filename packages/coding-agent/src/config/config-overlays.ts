@@ -9,9 +9,13 @@ import { expandTilde } from "@oh-my-pi/pi-utils/path";
 import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import { YAML } from "bun";
 
-/** Overlay files in merge order: `PI_CONFIG_FILES` entries, then `files` (the `--config` values), resolved against `cwd`. */
-export function configOverlayPaths(cwd: string, files: readonly string[] = []): string[] {
-	const env = process.env.PI_CONFIG_FILES?.split(path.delimiter).filter(Boolean) ?? [];
+/** Overlay files in merge order: `envName` entries, then `files` (the `--config` values), resolved against `cwd`. */
+export function configOverlayPaths(
+	cwd: string,
+	files: readonly string[] = [],
+	envName = "PI_CONFIG_FILES",
+): string[] {
+	const env = process.env[envName]?.split(path.delimiter).filter(Boolean) ?? [];
 	return [...env, ...files].map(file => path.resolve(cwd, expandTilde(file)));
 }
 
