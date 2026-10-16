@@ -1187,10 +1187,9 @@ export function getAgentCacheDir(agentDir?: string): string {
 	return dirs.agentSubdir(agentDir, "cache", "cache");
 }
 
-/** Get the tiny title model cache directory (~/.omp/agent/cache/tiny-models; XDG default: $XDG_CACHE_HOME/omp/cache/tiny-models). */
+/** Get the tiny title model cache directory (~/.omp/agent/cache/tiny-models; XDG default: $XDG_CACHE_HOME/omp/cache/tiny-models). `PI_TINY_MODELS_CACHE` overrides its location; relative values are ignored. */
 export function getTinyModelsCacheDir(agentDir?: string): string {
-	return path.join(getAgentCacheDir(agentDir), "tiny-models");
-}
+	return resolveAbsoluteDir(process.env.PI_TINY_MODELS_CACHE) ?? path.join(getAgentCacheDir(agentDir), "tiny-models");}
 
 /** Get the side-runtime root for the tiny models (transformers JS runtime, STT, TTS, MLX venv). Lives *under* the cache dir so `PI_TINY_MODELS_CACHE` relocates the runtimes along with the weights. */
 export function getTinyModelsRuntimesDir(agentDir?: string): string {
