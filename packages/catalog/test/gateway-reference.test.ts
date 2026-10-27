@@ -10,7 +10,9 @@ describe("Bundled model references", () => {
 	test("excludes providers isolated from cross-provider bare-id enrichment", () => {
 		const reference = resolveModelReference("glm-5.3-flash", index);
 		expect(reference).toBeDefined();
+		// Both price the same upstream ids at $0.
 		expect(reference?.provider).not.toBe("cline-pass");
+		expect(reference?.provider).not.toBe("munito");
 	});
 
 	test("Portkey @modal ids do not fuzzy-match bundled catalog entries", () => {
