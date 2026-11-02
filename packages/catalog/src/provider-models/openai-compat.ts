@@ -3714,7 +3714,9 @@ export function mapMunitoReferenceModel<TApi extends Api>(
 	}
 	const canonical = resolveModelReference(defaults.id, getBundledModelReferenceIndex()) as ModelSpec<TApi> | undefined;
 	if (!canonical) {
-		return { ...defaults, name: toModelName(entry.name, defaults.name) };
+		// Unbundled ids stay neutral: an explicit `reasoning: false` (not an
+		// absent flag) so the row never inherits a stale ladder.
+		return { ...defaults, reasoning: defaults.reasoning ?? false, name: toModelName(entry.name, defaults.name) };
 	}
 	const contextWindow = canonical.contextWindow ?? defaults.contextWindow;
 	const maxTokens =
