@@ -2684,12 +2684,22 @@ export function alibabaTokenPlanModelManagerOptions(
 	});
 }
 
-export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): ModelManagerOptions<"anthropic-messages"> {
+// convaiinnovations/laya and laya-free are temporary promo models omitted from seeds
+// due to promo fragility (expiring 2026-10-31), but cached rows must drop on static mismatch.
+const VERCEL_AI_GATEWAY_STATIC_MODEL_IDS = [
+	...seedModels("vercel-ai-gateway").map(model => model.id),
+	"convaiinnovations/laya",
+	"convaiinnovations/laya-free",
+];
+
+export function vercelAiGatewayModelManagerOptions(
+	config?: ProviderConfig,
+): ModelManagerOptions<"anthropic-messages" | "typesafe"> {
 	const apiKey = config?.apiKey;
 	const gatewayUrl = (config?.baseUrl?.trim() || "https://ai-gateway.vercel.sh").replace(/\/+$/, "");
 	const catalogBaseUrl = gatewayUrl === "" || gatewayUrl.endsWith("/v1") ? gatewayUrl : `${gatewayUrl}/v1`;
 	const baseUrl = withoutV1Suffix(gatewayUrl);
-	return createOpenAICompatibleModelManagerOptions({
+	const options = createOpenAICompatibleModelManagerOptions<"anthropic-messages" | "typesafe">({
 		api: "anthropic-messages",
 		providerId: "vercel-ai-gateway",
 		baseUrl: catalogBaseUrl,
@@ -2697,12 +2707,38 @@ export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): Mod
 		config,
 		withoutBundledReferences: true,
 		skipPublishedEffortLadders: true,
+		dropCachedModelIdsOnStaticMismatch: VERCEL_AI_GATEWAY_STATIC_MODEL_IDS,
 		discovery: { retryWithoutApiKeyOnUnauthorized: true },
-		filterModel: entry => Array.isArray(entry.tags) && entry.tags.includes("tool-use"),
+		// Evaluation rows are the gateway's System One judge surface; chat rows
+		// without tool-use cannot serve an agent turn.
+		filterModel: entry =>
+			entry.type === "evaluation" || (Array.isArray(entry.tags) && entry.tags.includes("tool-use")),
 		mapModel: (entry, defaults) => {
 			const pricing = isRecord(entry.pricing) ? entry.pricing : {};
 			const rate = (key: string): number => (toNumber(pricing[key]) ?? 0) * 1_000_000;
 			const tags = Array.isArray(entry.tags) ? (entry.tags as string[]) : [];
+			const cost = {
+				input: rate("input"),
+				output: rate("output"),
+				cacheRead: rate("input_cache_read"),
+				cacheWrite: rate("input_cache_write"),
+			};
+			if (entry.type === "evaluation") {
+				const modalities = isRecord(entry.modalities) ? entry.modalities : undefined;
+				const inputModalities = Array.isArray(modalities?.input) ? modalities.input : [];
+				return {
+					...defaults,
+					api: "typesafe",
+					baseUrl,
+					kind: "judge",
+					reasoning: false,
+					input: inputModalities.includes("image") || tags.includes("vision") ? ["text", "image"] : ["text"],
+					supportsTools: false,
+					cost,
+					contextWindow: typeof entry.context_window === "number" ? entry.context_window : defaults.contextWindow,
+					maxTokens: typeof entry.max_tokens === "number" ? entry.max_tokens : defaults.maxTokens,
+				};
+			}
 			const reportedMaxTokens = typeof entry.max_tokens === "number" ? entry.max_tokens : defaults.maxTokens;
 			const modelId = typeof entry.id === "string" ? entry.id : defaults.id;
 			return {
@@ -2710,12 +2746,7 @@ export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): Mod
 				baseUrl,
 				reasoning: Array.isArray(entry.tags) ? tags.includes("reasoning") : defaults.reasoning,
 				input: tags.includes("vision") ? ["text", "image"] : ["text"],
-				cost: {
-					input: rate("input"),
-					output: rate("output"),
-					cacheRead: rate("input_cache_read"),
-					cacheWrite: rate("input_cache_write"),
-				},
+				cost,
 				contextWindow: typeof entry.context_window === "number" ? entry.context_window : defaults.contextWindow,
 				maxTokens:
 					modelId === "meta/muse-spark-1.2-contributor" && typeof reportedMaxTokens === "number"
@@ -2724,6 +2755,15 @@ export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): Mod
 			};
 		},
 	});
+	const fetchDiscovered = options.fetchDynamicModels;
+	if (!fetchDiscovered) return options;
+	return {
+		...options,
+		// Discovery rows already carry `baseUrl` from mapModel; appended seed rows
+		// are rebased by `appendVercelGatewaySeeds` so a proxied consumer never
+		// sends its credential to the public gateway.
+		fetchDynamicModels: async () => appendVercelGatewaySeeds(await fetchDiscovered(), baseUrl),
+	};
 }
 
 function kimiSupportsReasoning(entry: OpenAICompatibleModelRecord, modelId: string): boolean {
