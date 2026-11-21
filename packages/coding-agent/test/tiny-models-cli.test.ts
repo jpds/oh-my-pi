@@ -1,6 +1,6 @@
 import { afterEach, expect, it, spyOn, vi } from "bun:test";
 import { resolveModels, runTinyModelsCommand } from "@oh-my-pi/pi-coding-agent/cli/tiny-models-cli";
-import { TINY_LOCAL_MODELS } from "@oh-my-pi/pi-coding-agent/tiny/models";
+import { getTinyLocalModelSpec, TINY_LOCAL_MODELS } from "@oh-my-pi/pi-coding-agent/tiny/models";
 import { tinyTitleClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 
 afterEach(() => {
@@ -16,6 +16,15 @@ it("filters ONNX-blocked models from bulk downloads, not MLX or explicit request
 	expect(resolveModels("all", false)).toEqual(all.filter(key => !blockedKeys.has(key)));
 	expect(resolveModels("all", true)).toEqual(all);
 	expect(resolveModels(first.key, false)).toEqual([first.key]);
+});
+
+it("keeps local chat models servable by the worker but out of the tiny registry list", () => {
+	// smol-role chat models resolve through the worker spec lookup…
+	expect(getTinyLocalModelSpec("lfm3-1.7b")?.repo).toBe("LiquidAI/LFM3-1.7B-ONNX");
+	// …without being advertised as tiny/memory entries.
+	expect(TINY_LOCAL_MODELS.map(spec => spec.key)).not.toContain("lfm3-1.7b");
+	expect(resolveModels("lfm3-1.7b")).toEqual(["lfm3-1.7b"]);
+	expect(resolveModels("all", false)).not.toContain("lfm3-1.7b");
 });
 
 const failure = "Error: runtime install failed\n    at worker";
