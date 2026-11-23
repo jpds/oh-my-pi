@@ -4,6 +4,7 @@ import { getProjectDir, setProjectDir, TempDir } from "@oh-my-pi/pi-utils";
 import { expectConfigExit, runConfig, runConfigJson, useTempAgentDir } from "./helpers/ucodingagen22";
 
 const agentDir = useTempAgentDir("omp-config-cli-");
+const originalDeclarativeFiles = process.env.PI_CONFIG_DECLARATIVE_FILES;
 const cliEntry = path.join(import.meta.dir, "..", "src", "cli.ts");
 
 async function runCliProcess(args: string[], env: Record<string, string>) {
@@ -21,6 +22,22 @@ async function runCliProcess(args: string[], env: Record<string, string>) {
 	return { exitCode, output, error };
 }
 
+beforeEach(() => {
+	// A harness shell exports its own declarative family (the nix config on this machine);
+	// the temp agent dir below is the only config a test should resolve.
+	delete process.env.PI_CONFIG_DECLARATIVE_FILES;
+	delete Bun.env.PI_CONFIG_DECLARATIVE_FILES;
+});
+
+afterEach(() => {
+	if (originalDeclarativeFiles === undefined) {
+		delete process.env.PI_CONFIG_DECLARATIVE_FILES;
+		delete Bun.env.PI_CONFIG_DECLARATIVE_FILES;
+	} else {
+		process.env.PI_CONFIG_DECLARATIVE_FILES = originalDeclarativeFiles;
+		Bun.env.PI_CONFIG_DECLARATIVE_FILES = originalDeclarativeFiles;
+	}
+});
 describe("config CLI schema coverage", () => {
 	it("renders record settings as JSON with their record type in text output", async () => {
 		const line = (await runConfig({ action: "list", flags: {} })).split("\n").find(l => l.includes("modelRoles ="));
