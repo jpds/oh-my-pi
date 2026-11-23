@@ -202,6 +202,7 @@ export class HindsightOutbox {
 		return {
 			version: 1,
 			id: `omp-retain-${new Bun.CryptoHasher("sha256").update(identity).digest("hex").slice(0, 32)}`,
+			sequence: index,
 			scope,
 			tags: scope === "global" ? [] : (call.tags ?? []).map(tag => this.#clean(tag)),
 			timestamp: new Date().toISOString(),
@@ -364,6 +365,16 @@ function eventFile(id: string): string {
 	return `${id}.json`;
 }
 
+/**
+ * Delivery order: publication time (nanoseconds, so the files one tool call writes stay
+ * in call order even on filesystems with coarse timestamps), then the enqueue position
+ * for events that share an instant.
+ */
+function comparePending(a: Pending, b: Pending): number {
+	if (a.published !== b.published) return a.published < b.published ? -1 : 1;
+	return (a.event.sequence ?? 0) - (b.event.sequence ?? 0);
+}
+
 async function eventFiles(dir: string): Promise<string[]> {
 	return (await fs.readdir(dir)).filter(name => EVENT_FILE.test(name));
 }
@@ -421,13 +432,14 @@ function destinationKey(apiUrl: string, bankId: string): string {
 
 /** The pending event, or `undefined` when it is malformed or past its TTL. */
 async function readEvent(file: string, now: number): Promise<Pending | undefined> {
-	const published = (await fs.stat(file)).mtimeMs;
-	if (published < now - EVENT_TTL_MS) return undefined;
+	const published = (await fs.stat(file, { bigint: true })).mtimeNs;
+	if (published < BigInt(Math.trunc(now - EVENT_TTL_MS)) * 1_000_000n) return undefined;
 	try {
 		const event = (await Bun.file(file).json()) as OutboxEvent;
 		const valid =
 			event.version === 1 &&
 			eventFile(event.id) === path.basename(file) &&
+			(event.sequence === undefined || Number.isInteger(event.sequence)) &&
 			(event.scope === "project" || event.scope === "global") &&
 			Array.isArray(event.tags) &&
 			event.tags.every(tag => typeof tag === "string") &&
