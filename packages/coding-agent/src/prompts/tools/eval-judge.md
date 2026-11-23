@@ -23,7 +23,7 @@ await judge(state, questions, { images?: [path | ImageContent, …] }) → `{id:
     - Cheap and fast (TypeSafe when credentialed, else the tiny/smol chat model); prefer over `completion()` for classification, yes/no, ranking.
     - Two or more states → `{% if py %}judge_batch{% else %}judgeBatch{% endif %}`, never a loop of `judge()`.
     - The judge does not reason: ask explicit, atomic questions about observable facts and combine the answers in code. Not "is this spam?" but "promises an unexpected prize?", "sender name conflicts with email domain?", "pressures to act fast?".
-    `questions`: `{id: q}` where q is one of
+    `questions`: `{id: q}` — or a list of `{id, ...q}` entries keyed on the embedded id — where q is one of
       `{type: "choice", instructions, criteria: {label: rubric | {% if py %}None{% else %}null{% endif %}, …}}` → `{choice, probabilities: {label: p}, confidence}` (≥2 labels)
       `{type: "bool", instructions, criteria?: {true?: {% if py %}str{% else %}string{% endif %}, false?: {% if py %}str{% else %}string{% endif %}}}` → `{bool: P(yes)}`
       `{type: "score", instructions, criteria: [lowest, …, highest]}` → `{score, probabilities: {"0": p, …}, confidence}`
@@ -40,15 +40,15 @@ await judgeBatch(states, questions, { intent?, concurrency?, retries?, minOk?, i
 {% endif %}
     Images accept local paths or embedded `ImageContent`; batch attachments map each state key to its list (array inputs use zero-based index keys).
     Image requests skip candidates without image support, never silently drop images, and fail if no compatible judge remains.
-    Same `questions` over every state (`{key: state}` or a list keyed by index), run and owned by the host — it outlives the cell.
+    Same `questions` over every state (`{key: state}` or a list keyed by index). Over the tool bridge the run is host-owned — it outlives the cell{{#if py}}; under a native judge it is kernel-local: not a host job, so `wait`/completion auto-delivery/`agent://` addressing don't apply and `cost` reads 0.0. The Python batch is awaitable and resolves to itself, so `await judge_batch(…)` also works{{/if}}.
     - `concurrency` is capped at 32.
     - `intent` is an optional nonempty progress/job label (default `"Judging"`).
     Returns at once; pull settled items in bounded slices across cells:
     - `await b.drain(timeout?)` (seconds; omitted waits for the next item) → {% if py %}`[(key, item)]`{% else %}`[[key, item]]`{% endif %} settled since the last drain
       (`[]` on timeout or once the run is done; `item.ok` → `item.answers`, else `item.error`; item failures never raise)
     - `{% if py %}async for k, item in b.drain_iter(timeout){% else %}for await (const [k, item] of b.drainIter({ timeout })){% endif %}` until timeout or completion
-    - `{% if not py %}await {% endif %}b.status()` → `{id, intent, done, total, failed, cost, running, model?, elapsedS, error?}`
-    - `{% if not py %}await {% endif %}b.results()` → `{key: answers}` so far
+    - `{% if not py %}await {% endif %}b.status()` → `{id, intent, done, total, failed, cost, running, model?, elapsedS, error?}` (`elapsedS` freezes once the run settles)
+    - `{% if not py %}await {% endif %}b.results()` → `{key: item}` for every settled item so far (the same shape `drain()` yields, failures included)
     - `{% if not py %}await {% endif %}b.failed()` → `{key: error}`
     - `{% if not py %}await {% endif %}b.cancel()`
     - `{% if not py %}await {% endif %}b.close()` cancels it if running and releases it.

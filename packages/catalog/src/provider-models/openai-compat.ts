@@ -935,15 +935,27 @@ export function openaiModelManagerOptions(config?: ProviderConfig): ModelManager
 	return {
 		...options,
 		// Append authored seeds neither discovery nor the bundle carries yet (added since the last regen).
-		fetchDynamicModels: async signal => {
-			const discovered = await fetchDiscovered(signal);
-			if (!discovered) return null;
-			const known = new Set(getBundledModels("openai").map(model => model.id));
-			for (const model of discovered) known.add(model.id);
-			const seeds = seedModels("openai").filter(seed => !known.has(seed.id));
-			return seeds.length === 0 ? discovered : [...discovered, ...seeds.map(seed => ({ ...seed }))];
-		},
+		fetchDynamicModels: async signal => appendUnbundledSeedModels("openai", await fetchDiscovered(signal)),
 	};
+}
+
+/**
+ * Append the authored seed rows that neither discovery nor the bundled catalog
+ * carries yet: a seed added since the last models.json regeneration (the
+ * Decisions judge row) reaches runtime through a successful discovery. Seeds
+ * already bundled keep resolving through the bundled slice, and the static
+ * catalog (and with it the cache fingerprint) stays the bundled one.
+ */
+function appendUnbundledSeedModels(
+	providerId: GeneratedProvider,
+	discovered: readonly ModelSpec<Api>[] | null,
+): readonly ModelSpec<Api>[] | null {
+	if (!discovered) return null;
+	if (discovered.length === 0) return discovered;
+	const known = new Set(getBundledModels(providerId).map(model => model.id));
+	for (const model of discovered) known.add(model.id);
+	const seeds = seedModels(providerId).filter(seed => !known.has(seed.id));
+	return seeds.length === 0 ? discovered : [...discovered, ...seeds.map(seed => ({ ...seed }))];
 }
 
 /** A derived `<base>-pro` alias row owned by this pass; a real upstream model at that id has no `reasoningMode`. */

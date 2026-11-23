@@ -97,6 +97,30 @@ describe("eval judge() bridge", () => {
 		expect(spy).not.toHaveBeenCalled();
 	});
 
+	it("accepts list-of-id questions and strips the embedded id", async () => {
+		let body: { questions: unknown } | undefined;
+		vi.spyOn(globalThis, "fetch").mockImplementation(
+			asGlobalFetch(async (_url, init) => {
+				body = JSON.parse(String(init?.body));
+				return Response.json({
+					model: "jev-preview",
+					answers: { tests: { type: "noul", noul: 0.83 } },
+					usage: { input_tokens: 10, output_tokens: 1 },
+				});
+			}),
+		);
+		const result = await runEvalJudgment(
+			{
+				state: "ship it",
+				questions: [{ id: "tests", type: "bool", instructions: "Does the request mention tests?" }],
+			},
+			{ session: makeSession({ typesafe: true }) },
+		);
+
+		expect(result.answers).toEqual({ tests: { type: "bool", bool: 0.83 } });
+		expect(body?.questions).toEqual({ tests: { type: "noul", instructions: "Does the request mention tests?" } });
+	});
+
 	it("counts billed attempts against the session's cost cap and refuses at it", async () => {
 		const { spy } = captureCompletions("bucket: hard\ntests: yes\ntone: 2", 1.2);
 		const costGate = new CostGate(Settings.isolated({ "session.maxCost": 1 }), 0, () => {});
@@ -327,5 +351,26 @@ describe("eval js judge() prelude", () => {
 			{ name: "__judge__", args: { state: "ship it", questions } },
 			{ name: "__judge__", args: { state: "ship it", questions, images: [IMAGE_ONE] } },
 		]);
+
+		const listCalls: Array<{ name: string; args: { questions: unknown } }> = [];
+		const listSandbox: Record<string, unknown> = {
+			__omp_call_tool__: async (name: string, args: { questions: unknown }) => {
+				listCalls.push({ name, args });
+				return { answers: { ok: { type: "bool", bool: 1 } }, model: "p/smol" };
+			},
+		};
+		vm.createContext(listSandbox);
+		vm.runInContext(JAVASCRIPT_PRELUDE_SOURCE, listSandbox);
+
+		const listAnswers = await vm.runInContext(
+			`judge("ship it", [{ id: "ok", type: "bool", instructions: "Is it ready?" }])`,
+			listSandbox,
+		);
+
+		expect(listAnswers).toEqual({ ok: { type: "bool", bool: 1 } });
+		expect(listCalls[0]?.args.questions).toEqual({ ok: { type: "bool", instructions: "Is it ready?" } });
+		await expect(vm.runInContext(`judge("x", [{ type: "bool", instructions: "?" }])`, listSandbox)).rejects.toThrow(
+			'question entry 0 must carry a non-empty string "id"',
+		);
 	});
 });
