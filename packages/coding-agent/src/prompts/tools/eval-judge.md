@@ -40,7 +40,7 @@ await judgeBatch(states, questions, { intent?, concurrency?, retries?, minOk?, i
 {% endif %}
     Images accept local paths or embedded `ImageContent`; batch attachments map each state key to its list (array inputs use zero-based index keys).
     Image requests skip candidates without image support, never silently drop images, and fail if no compatible judge remains.
-    Same `questions` over every state (`{key: state}` or a list keyed by index), run and owned by the host — it outlives the cell.
+    Same `questions` over every state (`{key: state}` or a list keyed by index). Over the tool bridge the run is host-owned — it outlives the cell{{#if py}}; under a native judge it is kernel-local: not a host job, so `wait`/completion auto-delivery/`agent://` addressing don't apply and `cost` reads 0.0. The Python batch is awaitable and resolves to itself, so `await judge_batch(…)` also works{{/if}}.
     - `concurrency` is capped at 32.
     - `intent` is an optional nonempty progress/job label (default `"Judging"`).
     Returns at once; pull settled items in bounded slices across cells:
