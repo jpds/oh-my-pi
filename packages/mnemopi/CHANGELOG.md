@@ -36,6 +36,9 @@
 
 - Fixed recall previews of long memories showing only the first 500 characters. Previews now show the part of the memory that best matches the query. If no later part matches better, they show the beginning ([#21203](https://github.com/can1357/oh-my-pi/pull/21203) by [@itskaism](https://github.com/itskaism)).
 - Fixed sleep consolidation changing transcripts and other free-form text. Commands and punctuation are now kept, and Unicode characters are no longer split when episode size is limited ([#21142](https://github.com/can1357/oh-my-pi/pull/21142) by [@J4ck1e2000](https://github.com/J4ck1e2000)).
+### Added
+
+- Added `embeddings.cacheDir` to `MnemopiEmbeddingRuntimeOptions`, so an embedding provider can point local model loads at a specific fastembed cache dir.
 
 ## [19.4.0] - 2026-11-30
 
@@ -163,9 +166,6 @@
 ### Fixed
 
 - Fixed a failing `mnemopi` CLI command or MCP memory call dropping the embeddings of memories it had just stored ([#15804](https://github.com/can1357/oh-my-pi/pull/15804) by [@yuzu-octopus](https://github.com/yuzu-octopus))
-### Added
-
-- Added `embeddings.cacheDir` to `MnemopiEmbeddingRuntimeOptions`, so an embedding provider can point local model loads at a specific fastembed cache dir.
 
 ## [18.11.0] - 2026-10-14
 
