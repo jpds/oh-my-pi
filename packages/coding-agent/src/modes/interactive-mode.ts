@@ -373,6 +373,7 @@ import {
 	cfgTuiScrollbar,
 	cfgTuiExitTranscript,
 	cfgTuiFullscreenMouse,
+	cfgTuiScaleGaugeToCompaction,
 	cfgTuiTextSizing,
 	cfgTuiTight,
 	cfgTuiTitlePrefix,
@@ -586,6 +587,7 @@ const cfgLiveUiSettings = combine({
 	"statusLine.compactThinkingLevel": cfgStatusLineCompactThinkingLevel,
 	"statusLine.contextLine": cfgStatusLineContextLine,
 	"git.childRepoDiscovery": cfgGitChildRepoDiscovery,
+	"tui.scaleGaugeToCompaction": cfgTuiScaleGaugeToCompaction,
 	"git.enabled": cfgGitEnabled,
 	"advisor.enabled": cfgAdvisorEnabled,
 	"advisor.maxNotesPerUpdate": cfgAdvisorMaxNotesPerUpdate,
@@ -3764,7 +3766,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#syncFrameSettings();
 		}
 
-		if (anyPrefixed("statusLine.") || any("git.enabled")) this.statusLine.reloadSettings();
+		if (anyPrefixed("statusLine.") || any("git.enabled", "tui.scaleGaugeToCompaction"))
+			this.statusLine.reloadSettings();
 		if (any("git.childRepoDiscovery")) this.statusLine.invalidateVcs();
 		if (any("statusLine.sessionAccent")) this.#handleSessionAccentInputsChanged();
 		// Advisor runtime start/stop has no session event; repaint its status segment.
