@@ -3231,13 +3231,20 @@ export class Settings {
 				: typeof raw["statusLine.scaleGaugeToCompaction"] === "boolean"
 					? (raw["statusLine.scaleGaugeToCompaction"] as boolean)
 					: undefined;
-		if (legacyGaugeScale !== undefined) {
+		const explicitTuiGauge =
+			isRecord(raw.tui) && typeof raw.tui.scaleGaugeToCompaction === "boolean"
+				? (raw.tui.scaleGaugeToCompaction as boolean)
+				: typeof raw["tui.scaleGaugeToCompaction"] === "boolean"
+					? (raw["tui.scaleGaugeToCompaction"] as boolean)
+					: undefined;
+		if (legacyGaugeScale !== undefined || explicitTuiGauge !== undefined) {
 			if (!isRecord(raw.tui)) raw.tui = {};
 			const targetTui = raw.tui as Record<string, unknown>;
 			if (typeof targetTui.scaleGaugeToCompaction !== "boolean") {
-				targetTui.scaleGaugeToCompaction = legacyGaugeScale;
+				targetTui.scaleGaugeToCompaction = explicitTuiGauge ?? legacyGaugeScale;
 			}
 		}
+		delete raw["tui.scaleGaugeToCompaction"];
 		delete raw["statusLine.scaleGaugeToCompaction"];
 		if (legacyStatusLineObj) {
 			delete legacyStatusLineObj.scaleGaugeToCompaction;

@@ -34,7 +34,6 @@ import {
 	cfgSetupVersion,
 	cfgStatusLineLeftSegments,
 	cfgComposerPredictionTimeoutMs,
-	cfgTuiScaleGaugeToCompaction,
 } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { cfgExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import {
