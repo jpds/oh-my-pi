@@ -3155,7 +3155,12 @@ export class Settings {
 		return { settings, shellPathSource, writableSources };
 	}
 
-	/** Reads a strict config-file family left to right, later files deep-merged over earlier ones. */
+	/**
+	 * Reads a strict config-file family left to right, later files deep-merged over earlier ones.
+	 * Overlay files combine arrays through each setting's `merge` strategy; a declarative family is
+	 * one defaults layer, so a later file replaces an array wholesale and the layer only meets the
+	 * schema defaults when it is merged above them.
+	 */
 	async #readStrictConfigFiles(
 		files: readonly string[],
 		kind: StrictConfigKind,
@@ -3165,7 +3170,10 @@ export class Settings {
 		let settings: RawSettings = {};
 		for (const filePath of files) {
 			const layer = await this.#loadStrictConfigYaml(filePath, kind, captureLegacyChangelogVersion);
-			settings = this.#deepMerge(settings, layer, { arrays: "combine" });
+			settings =
+				kind === "overlay"
+					? this.#deepMerge(settings, layer, { arrays: "combine" })
+					: this.#deepMerge(settings, layer);
 			if (Object.hasOwn(layer, "shellPath")) shellPathSource = filePath;
 		}
 		return { settings, shellPathSource };
@@ -3352,6 +3360,37 @@ export class Settings {
 
 		// encourageEdits was retired: the system prompt always forbids python edits.
 		delete raw.encourageEdits;
+
+		// statusLine.scaleGaugeToCompaction -> tui.scaleGaugeToCompaction: the
+		// scale outgrew the status line — the /context panel follows the same
+		// cutoff — so it moved beside the other terminal-display options.
+		// Handles nested and quoted-dotted legacy keys; an explicit new key wins.
+		const legacyStatusLineObj = isRecord(raw.statusLine) ? (raw.statusLine as Record<string, unknown>) : undefined;
+		const legacyGaugeScale =
+			typeof legacyStatusLineObj?.scaleGaugeToCompaction === "boolean"
+				? legacyStatusLineObj.scaleGaugeToCompaction
+				: typeof raw["statusLine.scaleGaugeToCompaction"] === "boolean"
+					? (raw["statusLine.scaleGaugeToCompaction"] as boolean)
+					: undefined;
+		const explicitTuiGauge =
+			isRecord(raw.tui) && typeof raw.tui.scaleGaugeToCompaction === "boolean"
+				? (raw.tui.scaleGaugeToCompaction as boolean)
+				: typeof raw["tui.scaleGaugeToCompaction"] === "boolean"
+					? (raw["tui.scaleGaugeToCompaction"] as boolean)
+					: undefined;
+		if (legacyGaugeScale !== undefined || explicitTuiGauge !== undefined) {
+			if (!isRecord(raw.tui)) raw.tui = {};
+			const targetTui = raw.tui as Record<string, unknown>;
+			if (typeof targetTui.scaleGaugeToCompaction !== "boolean") {
+				targetTui.scaleGaugeToCompaction = explicitTuiGauge ?? legacyGaugeScale;
+			}
+		}
+		delete raw["tui.scaleGaugeToCompaction"];
+		delete raw["statusLine.scaleGaugeToCompaction"];
+		if (legacyStatusLineObj) {
+			delete legacyStatusLineObj.scaleGaugeToCompaction;
+			if (Object.keys(legacyStatusLineObj).length === 0) delete raw.statusLine;
+		}
 
 		// Migrate old flat "theme" string to nested theme.dark/theme.light
 		if (typeof raw.theme === "string") {
