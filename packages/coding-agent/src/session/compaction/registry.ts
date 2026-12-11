@@ -158,7 +158,9 @@ const LOCAL_COMPACTION_METHODS: Record<CompactionMethod, boolean> = {
 	remote: false,
 	snapcompact: true,
 	handoff: false,
+	spotlight: true,
 	shake: true,
+	smolscan: false,
 	soft: false,
 };
 
