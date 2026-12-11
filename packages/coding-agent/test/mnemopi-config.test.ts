@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -60,14 +60,14 @@ it.each([
 
 describe("loadMnemopiConfig embeddingCacheDir", () => {
 	function cacheDirFor(overrides: Record<string, unknown>): string | undefined {
-		const embeddings = mnemopiConfigFor(overrides).providerOptions.embeddings;
+		const embeddings = config(overrides).providerOptions.embeddings;
 		return embeddings === false ? undefined : embeddings?.cacheDir;
 	}
 
 	it("threads a pinned dir through providerOptions.embeddings.cacheDir", () => {
-		expect(
-			cacheDirFor({ "mnemopi.embeddingCacheDir": "/nix/store/pinned-mnemopi-bge-base-en-v1.5-onnx-q" }),
-		).toBe("/nix/store/pinned-mnemopi-bge-base-en-v1.5-onnx-q");
+		expect(cacheDirFor({ "mnemopi.embeddingCacheDir": "/nix/store/pinned-mnemopi-bge-base-en-v1.5-onnx-q" })).toBe(
+			"/nix/store/pinned-mnemopi-bge-base-en-v1.5-onnx-q",
+		);
 	});
 
 	it("trims whitespace around the pinned dir", () => {

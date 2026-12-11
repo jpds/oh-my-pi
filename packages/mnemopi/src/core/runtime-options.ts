@@ -105,6 +105,7 @@ export interface ResolvedMnemopiEmbeddingRuntimeOptions {
 	apiUrl?: string;
 	apiKey?: ApiKey;
 	provider?: MnemopiEmbeddingProvider;
+	cacheDir?: string;
 	maxInputChars?: number;
 	batchSize?: number;
 	queryPrefix?: string;
