@@ -399,6 +399,10 @@ async function withLegacyInstallLock<T>(runtimeDir: string, sleepMs: number, fn:
 }
 
 export async function writeRuntimeManifest(runtimeDir: string, install: RuntimeInstallSpec): Promise<void> {
+	// Lock artifacts are persisted under a prefixed name after install
+	// (runRuntimeInstall), so any plain `bun.lockb` here is a leftover from a
+	// legacy pre-18.x install — not this installer's output — and is omitted
+	// to avoid rendering contradictory pins.
 	await fsp.mkdir(runtimeDir, { recursive: true });
 	const manifest: Record<string, unknown> = {
 		private: true,
@@ -415,6 +419,8 @@ export interface BunRunResult {
 	readonly exitCode: number;
 	readonly output: string;
 }
+
+const RUNTIME_LOCK_ARTIFACTS: readonly ["bun.lock", "bun.lockb"] = ["bun.lock", "bun.lockb"];
 
 /**
  * Runs `bun <args>` through the current executable, draining both pipes:
@@ -444,7 +450,20 @@ async function runRuntimeInstall(runtimeDir: string, install: RuntimeInstallSpec
 	const { exitCode, output } = await runAsBun(["install", "--cwd", runtimeDir, "--production"], {
 		env: install.env,
 	});
-	if (exitCode === 0) return;
+	if (exitCode === 0) {
+		// Persist the resolution this install produced (bun leaves a lockfile in
+		// the manifest directory even when one was absent beforehand). The
+		// snapshot makes a future reinstall of a corrupted tree byte-identical
+		// instead of re-resolving against whatever the registry serves later,
+		// and lets offline provisioning (e.g. Nix precache) validate its
+		// assembled tree against the same closure omp installs.
+		for (const name of RUNTIME_LOCK_ARTIFACTS) {
+			const source = path.join(runtimeDir, name);
+			if (!(await Bun.file(source).exists())) continue;
+			await fsp.copyFile(source, path.join(runtimeDir, `runtime-${name}`));
+		}
+		return;
+	}
 	throw new Error(
 		`Failed to install runtime at ${runtimeDir} with ${process.execPath} install (exit ${exitCode}): ${output}`,
 	);
