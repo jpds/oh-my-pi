@@ -305,6 +305,13 @@ const migrationCases: MigrationCase[] = [
 		{ modelRoles: {}, "retry.fallbackChains": {} },
 		{ modelRoles: undefined, retry: undefined, providers: undefined, stt: undefined },
 	],
+	[{ "statusLine.scaleGaugeToCompaction": true }, { "tui.scaleGaugeToCompaction": true }],
+	[{ statusLine: { scaleGaugeToCompaction: true } }, { "tui.scaleGaugeToCompaction": true }],
+	// An explicitly configured new key wins over the migrated legacy value.
+	[
+		{ "statusLine.scaleGaugeToCompaction": true, "tui.scaleGaugeToCompaction": false },
+		{ "tui.scaleGaugeToCompaction": false },
+	],
 ];
 
 describe("Settings", () => {
