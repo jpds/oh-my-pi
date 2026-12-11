@@ -368,6 +368,10 @@
 ### Fixed
 
 - Fixed Windows archive extraction overwriting existing files or following existing symlinks when copying a symlink entry without symlink privileges ([#15931](https://github.com/can1357/oh-my-pi/pull/15931) by [@jchanghong023](https://github.com/jchanghong023)).
+### Changed
+
+- Side-installed tiny-model runtimes (`tiny-title-runtime`, `stt-runtime`, `tts-runtime`, `tiny-mlx-runtime`) now live under `<tiny-models-cache>/runtimes/` (new `getTinyModelsRuntimesDir()`) instead of the cache's parent directory, so `PI_TINY_MODELS_CACHE` relocates the runtimes along with the weights; existing installs re-materialize into the new path on first use.
+- Added `PI_TINY_MODELS_RUNTIMES`, which overrides the tiny-model side-runtime root independently of `PI_TINY_MODELS_CACHE` — e.g. keeping the weights cache at a read-only Nix store path while the runtimes install into a writable directory; relative values are ignored, `~` is expanded.
 
 ## [18.11.3] - 2026-10-16
 
@@ -380,6 +384,7 @@
 
 ### Added
 
+- Added `PI_TINY_MODELS_CACHE`, which relocates the local tiny-model (and STT/TTS) weights cache directory — e.g. to a pre-seeded shared volume or Nix store path.
 - Exported `sqliteFileIdentity()`, so a caller holding a long-lived SQLite connection can tell when its path now names a different file (e.g. after a corrupt store was quarantined and replaced) ([#14361](https://github.com/can1357/oh-my-pi/pull/14361) by [@F0Rextasy](https://github.com/F0Rextasy))
 - Added `slugify()`, the shared lowercase ASCII kebab-case helper with an optional `maxLength` ([#14283](https://github.com/can1357/oh-my-pi/pull/14283) by [@jaredlyon](https://github.com/jaredlyon))
 
