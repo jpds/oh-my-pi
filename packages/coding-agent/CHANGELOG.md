@@ -1105,6 +1105,11 @@
 - `PI_NO_TOOL_BRIDGE=1` skips the eval tool bridge entirely (no listener, no `PI_TOOL_BRIDGE_*` kernel env); host-mediated helpers fail fast with a typed, actionable error instead of dialing an unreachable endpoint.
 - Added the `PI_CONFIG_DECLARATIVE_FILES` declarative settings layer (also `configDeclarativeFiles` on `Settings.init`): config files that load below the global config, so a deployment image can declare values the agent still overrides in-session. The settings panel shows those values in a colour of their own, rather than the colour it uses for settings you changed yourself.
 - Added the `PI_CONFIG_DECLARATIVE_FILES` declarative settings layer (also `configDeclarativeFiles` on `Settings.init`): config files that load below the global config, so a deployment image can declare values the agent still overrides in-session.
+### Changed
+
+- The auto-compaction reserve now stops scaling with the window when every configured method is local (`snapcompact`/`shake`): the default stays at 16K instead of 15% (30K on a 200K window, 150K on 1M), and an explicit `compaction.reserveTokens` is honored exactly instead of being floored to 15% — there is no summarizer request for that floor to fit
+
+### Added
 
 - Dictation now works with xAI speech-to-text models such as `xai-oauth/grok-voice-transcribe-2.0` ([#19184](https://github.com/can1357/oh-my-pi/pull/19184) by [@Xytronix](https://github.com/Xytronix))
 
