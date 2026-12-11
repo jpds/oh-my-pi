@@ -245,9 +245,6 @@ function wireQuestions(questions: Questions | WireQuestions): Record<string, Wir
 /** Path TypeSafe's System One wire posts to, shared by every System One server. */
 export const TYPESAFE_JUDGMENT_ROUTE = "/v1/systemone";
 
-/** Path TypeSafe's System One wire posts to, shared by every System One server. */
-export const TYPESAFE_JUDGMENT_ROUTE = "/v1/systemone";
-
 /** TypeSafe's own route, shared by every System One server. */
 export const typesafeWire: JudgmentWire = {
 	...systemOneWire(TYPESAFE_JUDGMENT_ROUTE),

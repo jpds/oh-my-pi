@@ -42,7 +42,6 @@ async function withBridge(
 
 const optionalInt = { anyOf: [{ type: "integer" }, { type: "null" }], default: null };
 
-
 /**
  * The kernel helper now returns stdout (and throws on failure); the judgment
  * tests below were written against the earlier structured result, so adapt.
@@ -600,7 +599,7 @@ describe("python judge question normalization", () => {
 				'question entry 0 must carry a non-empty string "id" (or pass questions as a dict keyed by id)',
 				'duplicate question id "a"',
 				"judge() received invalid arguments: questions must contain at least one question",
-				"judge questions must be a dict keyed by id ({q_best: {...}}) or a list of {\"id\": ..., ...question} entries (got str)",
+				'judge questions must be a dict keyed by id ({q_best: {...}}) or a list of {"id": ..., ...question} entries (got str)',
 			],
 		});
 	});

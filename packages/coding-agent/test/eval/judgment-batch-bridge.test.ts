@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import * as ai from "@oh-my-pi/pi-ai";
+import * as vm from "node:vm";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { $ } from "bun";
 import { AsyncJobManager } from "../../src/async";
@@ -8,6 +9,7 @@ import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { disposeAllVmContexts } from "../../src/eval/js/context-manager";
 import { executeJs } from "../../src/eval/js/executor";
+import { JAVASCRIPT_PRELUDE_SOURCE } from "../../src/eval/js/shared/prelude";
 import {
 	type JudgmentBatchItem,
 	type JudgmentBatchStatus,
@@ -41,6 +43,7 @@ const YES = { tests: { type: "bool", bool: 1 } } as const;
 const NO = { tests: { type: "bool", bool: 0 } } as const;
 /** Billed amount per mocked judgment attempt; batches sum it into `status().cost`. */
 const REPLY_COST = 0.001;
+const reply = (text: string) => assistant({ text });
 
 const managers = new Set<AsyncJobManager>();
 
@@ -204,12 +207,58 @@ describe("judge_batch bridge", () => {
 		);
 
 		const items = await drain(session, created.id, 5_000);
-		expect(items.find(item => item.key === 0)?.answers).toEqual(YES);
-		expect(items.find(item => item.key === 1)?.answers).toEqual(YES);
-		expect(items.find(item => item.key === "broken")?.error).toContain("invalid judgment image source");
+		expect(items.find(item => item.key === "0")?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
+		expect(items.find(item => item.key === "1")?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
 		expect(spy).toHaveBeenCalledTimes(2);
-		await expectUpscaledImage(prompts.find(item => item.prompt.includes("state-zero"))?.images, IMAGE_ONE);
-		await expectUpscaledImage(prompts.find(item => item.prompt.includes("state-one"))?.images, IMAGE_TWO);
+		for (const [state, original] of [
+			["state-zero", IMAGE_ONE],
+			["state-one", IMAGE_TWO],
+		] as const) {
+			await expectUpscaledImage(prompts.find(item => item.prompt.includes(state))?.images, original);
+		}
+	});
+
+	it("keeps malformed images as per-item failures without dropping valid sibling judgments", async () => {
+		const tempDir = TempDir.createSync("@omp-eval-judge-batch-bad-image-");
+		try {
+			const brokenPath = path.join(tempDir.path(), "broken.png");
+			await Bun.write(brokenPath, "not an image");
+			const prompts: Array<{ prompt: string; images: unknown[] }> = [];
+			const spy = vi.spyOn(ai, "completeSimple").mockImplementation(async (_model, context, _options) => {
+				const user = context.messages.find(message => message.role === "user");
+				const content = user?.content;
+				prompts.push({
+					prompt: typeof content === "string" ? content : JSON.stringify(content),
+					images: Array.isArray(content) ? content.filter(block => block.type === "image") : [],
+				});
+				const message = reply("tests: yes");
+				return message;
+			});
+			const { session } = makeSession({ vision: true, jobs: false });
+			const created = (await runEvalJudgmentBatch(
+				{
+					op: "create",
+					items: [
+						{ key: "valid", state: "state-valid", images: [IMAGE_ONE] },
+						{ key: "broken", state: "state-broken", images: [brokenPath] },
+					],
+					questions: QUESTIONS,
+					concurrency: 2,
+					retries: 0,
+				},
+				{ session },
+			)) as JudgmentBatchStatus;
+			const items = await drain(session, created.id, 5_000);
+
+			expect(items.find(item => item.key === "valid")?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
+			expect(items.find(item => item.key === "broken")?.error).toContain("invalid judgment image source");
+			expect(spy).toHaveBeenCalledTimes(1);
+			expect(prompts).toHaveLength(1);
+			expect(prompts[0]?.prompt).toContain("state-valid");
+			await expectUpscaledImage(prompts[0]?.images, IMAGE_ONE);
+		} finally {
+			tempDir.removeSync();
+		}
 	});
 
 	it("waits for shared admission before loading images and releases after loader failure", async () => {
@@ -257,22 +306,37 @@ describe("judge_batch bridge", () => {
 
 		// Near-simultaneous settles coalesce into one drain instead of one round-trip each.
 		const first = await drain(session, created.id, 5_000);
-		expect(first.map(item => item.key).sort()).toEqual([0, 1]);
-		expect(first.find(item => item.key === 0)).toEqual({ key: 0, answers: YES, model: "p/smol" });
-		expect(first.find(item => item.key === 1)?.error).toContain('judgment "tests"');
+		expect(first.map(item => item.key).sort()).toEqual(["0", "1"]);
+		expect(first.find(item => item.key === "0")).toEqual({
+			key: "0",
+			answers: { tests: { type: "bool", bool: 1 } },
+			model: "p/smol",
+		});
+		expect(first.find(item => item.key === "1")?.error).toContain('judgment "tests"');
 		// Nothing new and the run is still going: a zero timeout returns immediately with nothing.
 		expect(await drain(session, created.id, 0)).toEqual([]);
 
 		const pending = drain(session, created.id, 5_000);
 		gate.resolve("tests: no");
-		expect(await pending).toEqual([{ key: 2, answers: NO, model: "p/smol" }]);
+		expect(await pending).toEqual([
+			{
+				key: "2",
+				answers: { tests: { type: "bool", bool: 0 } },
+				model: "p/smol",
+			},
+		]);
 		expect(await drain(session, created.id, 0)).toEqual([]);
 
 		const final = await status(session, created.id);
 		expect(final).toMatchObject({ done: 3, failed: 1, running: false, model: "p/smol" });
 		expect(final.error).toBeUndefined();
+		// results() mirrors drain()'s item shape for every settled item, failures included.
 		expect(await runEvalJudgmentBatch({ op: "results", id: created.id }, { session })).toEqual({
-			results: { "0": YES, "2": NO },
+			results: {
+				"0": { key: "0", answers: { tests: { type: "bool", bool: 1 } }, model: "p/smol" },
+				"1": { key: "1", error: expect.stringContaining('judgment "tests"') },
+				"2": { key: "2", answers: { tests: { type: "bool", bool: 0 } }, model: "p/smol" },
+			},
 		});
 		const failed = (await runEvalJudgmentBatch({ op: "failed", id: created.id }, { session })) as {
 			failed: Record<string, string>;
@@ -328,6 +392,46 @@ describe("judge_batch bridge", () => {
 		expect(manager?.getJob(created.id)?.status).toBe("cancelled");
 	});
 
+	it("returns settled items instead of raising when a cancelled run still met min_ok", async () => {
+		const gate = Promise.withResolvers<string>();
+		mockJudge({ "state-a": "tests: yes", "state-b": gate.promise, "state-c": gate.promise });
+		const { session } = makeSession();
+		const created = await create(session, ["state-a", "state-b", "state-c"], { concurrency: 1, minOk: 1 });
+		// One item settles before cancellation, satisfying min_ok.
+		const first: JudgmentBatchItem[] = [];
+		while (first.length === 0) first.push(...(await drain(session, created.id, 5_000)));
+		expect(first[0]?.key).toBe("0");
+		expect(first[0]?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
+		expect(await runEvalJudgmentBatch({ op: "cancel", id: created.id }, { session })).toEqual({ cancelled: true });
+		gate.resolve("tests: yes");
+
+		const rest: JudgmentBatchItem[] = [];
+		for (;;) {
+			const batch = await drain(session, created.id, 5_000);
+			if (batch.length === 0) break;
+			rest.push(...batch);
+		}
+		expect(rest.map(item => item.key)).toEqual(["1", "2"]);
+		const final = await status(session, created.id);
+		expect(final.error).toBeUndefined();
+		expect(final.running).toBe(false);
+	});
+
+	it("freezes elapsedS once the run settles", async () => {
+		mockJudge({ "state-a": "tests: yes" });
+		const { session, manager } = makeSession();
+		const created = await create(session, ["state-a"]);
+		await manager?.getJob(created.id)?.promise;
+		const settled = await status(session, created.id);
+		expect(settled.running).toBe(false);
+		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+		try {
+			expect((await status(session, created.id)).elapsedS).toBe(settled.elapsedS);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("scopes attach and release to the owning agent", async () => {
 		mockJudge({ "state-a": "tests: yes" });
 		const { session } = makeSession();
@@ -338,7 +442,23 @@ describe("judge_batch bridge", () => {
 		expect(await attach(session)).toMatchObject({ id: created.id, total: 1 });
 		await expect(attach(makeSession({ agentId: "Other" }).session)).rejects.toThrow(unknown);
 		releaseJudgmentBatches("Main");
-		await expect(attach(session)).rejects.toThrow(unknown);
+		await expect(runEvalJudgmentBatch({ op: "attach", id: created.id }, { session })).rejects.toThrow(
+			`unknown judge_batch "${created.id}"`,
+		);
+	});
+
+	it("runs without a job manager", async () => {
+		mockJudge({ "state-a": "tests: yes" });
+		const { session } = makeSession({ jobs: false });
+		const created = await create(session, ["state-a"]);
+		expect(await drain(session, created.id, 5_000)).toEqual([
+			{
+				key: "0",
+				answers: { tests: { type: "bool", bool: 1 } },
+				model: "p/smol",
+			},
+		]);
+		expect((await status(session, created.id)).running).toBe(false);
 	});
 });
 
@@ -368,9 +488,9 @@ describe("judgeBatch() JS runtime", () => {
 			expect(result.exitCode).toBe(0);
 			const report = JSON.parse(result.output.trim()) as { items: unknown[][]; unknownImageError: string };
 			expect(report.items).toHaveLength(2);
-			expect(report.items.find(([key]) => key === 0)).toEqual([0, true, YES]);
-			expect(report.items.find(([key]) => key === 1)?.[2]).toBe(
-				'images for input "1" must be an array of paths or image attachments',
+			expect(report.items.find(([key]) => key === "0")).toEqual(["0", true, { tests: { type: "bool", bool: 1 } }]);
+			expect(report.items.find(([key]) => key === "1")?.[2]).toBe(
+				"images for input 1 must be an array of paths or image attachments",
 			);
 			expect(report.unknownImageError).toBe('images contains unknown input key "unknown"');
 			expect(spy).toHaveBeenCalledTimes(1);
@@ -384,6 +504,76 @@ describe("judgeBatch() JS runtime", () => {
 	});
 });
 
+describe("judgeBatch() JS prelude", () => {
+	it("maps states to keyed items and drainIter stops on an empty drain", async () => {
+		const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+		const drains = [
+			{
+				items: [
+					{
+						key: "a",
+						answers: { ok: { type: "bool", bool: 1 } },
+						model: "p/smol",
+					},
+				],
+			},
+			{ items: [{ key: "b", error: "boom" }] },
+			{ items: [] },
+		];
+		const results = {
+			a: { key: "a", answers: { ok: { type: "bool", bool: 1 } }, model: "p/smol" },
+			b: { key: "b", error: "boom" },
+		};
+		const sandbox: Record<string, unknown> = {
+			__omp_call_tool__: async (name: string, args: Record<string, unknown>) => {
+				calls.push({ name, args });
+				if (name !== "__judge_batch__") throw new Error(`unexpected bridge call ${name}`);
+				if (args.op === "create") return { id: "jdgb-1", total: 2 };
+				if (args.op === "drain") return drains.shift();
+				if (args.op === "results") return { results };
+				if (args.op === "status") return { id: "jdgb-1", done: 2, total: 2, failed: 1, running: false };
+				throw new Error(`unexpected op ${String(args.op)}`);
+			},
+		};
+		vm.createContext(sandbox);
+		vm.runInContext(JAVASCRIPT_PRELUDE_SOURCE, sandbox);
+
+		const seen = await vm.runInContext(
+			`(async () => {
+				const b = await judgeBatch({ a: "first", b: "second" }, { ok: { type: "bool", instructions: "?" } }, { concurrency: 4 });
+				const out = [];
+				for await (const [key, item] of b.drainIter({ timeout: 30 })) out.push([key, item.ok, item.answers ?? item.error]);
+				const settled = await b.results();
+				return { id: b.id, total: b.total, out, settled, status: await b.status() };
+			})()`,
+			sandbox,
+		);
+
+		expect(seen).toEqual({
+			id: "jdgb-1",
+			total: 2,
+			out: [
+				["a", true, { ok: { type: "bool", bool: 1 } }],
+				["b", false, "boom"],
+			],
+			settled: results,
+			status: { id: "jdgb-1", done: 2, total: 2, failed: 1, running: false },
+		});
+		expect(calls[0]?.args).toEqual({
+			op: "create",
+			items: [
+				{ key: "a", state: "first" },
+				{ key: "b", state: "second" },
+			],
+			questions: { ok: { type: "bool", instructions: "?" } },
+			concurrency: 4,
+		});
+		const drainCalls = calls.filter(call => call.args.op === "drain");
+		expect(drainCalls).toHaveLength(3);
+		expect(drainCalls[0]?.args.id).toBe("jdgb-1");
+		expect(drainCalls[0]?.args.timeoutMs).toBeLessThanOrEqual(30_000);
+	});
+});
 async function runPythonJudgeBatchInSubprocess(tempDir: TempDir): Promise<PythonResult> {
 	const repoRoot = path.resolve(import.meta.dir, "../../..");
 	const scriptPath = tempDir.join("run-python-judge-batch.ts");
@@ -393,11 +583,12 @@ async function runPythonJudgeBatchInSubprocess(tempDir: TempDir): Promise<Python
 	const cellOne = [
 		"import json",
 		'Q = {"tests": {"type": "bool", "instructions": "Does the request mention tests?"}}',
-		'b = judge_batch({"a": "add tests please", "b": "rename a local"}, Q, intent="Classifying: Test idiomacy")',
+		'b = await judge_batch({"a": "add tests please", "b": "rename a local"}, Q, intent="Classifying: Test idiomacy")',
 		"first = await b.drain(timeout=30)",
 		"second = await b.drain(timeout=30)",
 		"items = sorted(first + second, key=lambda kv: kv[0])",
 		"single = await judge('write tests', Q)",
+		"listanswers = await judge('write tests', [{'id': 'tests', 'type': 'bool', 'instructions': 'Does the request mention tests?'}])",
 		`image_batch = judge_batch({1.0: "image-float-one", "1": "image-string-one", 1.25: "image-fractional", 2.5: "image-invalid"}, Q, images={1.0: [${JSON.stringify(IMAGE_ONE)}], "1": [${JSON.stringify(IMAGE_TWO)}], 1.25: [${JSON.stringify(IMAGE_TWO)}], 2.5: "not an image list"}, retries=0)`,
 		"image_items = [entry async for entry in image_batch.drain_iter(timeout=30)]",
 		"image_results = {repr(k): [i.ok, i.answers or i.error] for k, i in image_items}",
@@ -408,13 +599,18 @@ async function runPythonJudgeBatchInSubprocess(tempDir: TempDir): Promise<Python
 		"    unknown_image_error = str(error)",
 		"else:",
 		'    raise AssertionError("unknown image key was accepted")',
-		'print(json.dumps({"id": b.id, "total": b.total, "items": [[k, i.ok, i.answers or i.error] for k, i in items], "single": single, "image_items": image_results, "unknown_image_error": unknown_image_error}))',
+		"qerr = None",
+		"try:",
+		"    await judge('x', 'nope')",
+		"except TypeError as exc:",
+		"    qerr = str(exc)",
+		'print(json.dumps({"id": b.id, "total": b.total, "items": [[k, i.ok, i.answers or i.error] for k, i in items], "single": single, "listanswers": listanswers, "qerr": qerr, "image_items": image_results, "unknown_image_error": unknown_image_error}))',
 	].join("\n");
 	const cellTwo = [
 		"import json",
 		"again = judge_batch.attach(b.id)",
 		"rest = await again.drain(timeout=0)",
-		'print(json.dumps({"rest": rest, "status": again.status()["done"], "results": sorted(again.results())}))',
+		'print(json.dumps({"rest": rest, "status": again.status()["done"], "results": again.results(), "failed": again.failed(), "dumped": json.dumps(rest)}))',
 		"again.close()",
 	].join("\n");
 	await Bun.write(
@@ -498,16 +694,27 @@ describe("judge_batch() Python prelude", () => {
 				["b", true, NO],
 			],
 			single: YES,
+			listanswers: YES,
+			qerr: expect.stringContaining("judge questions must be a dict keyed by id"),
 			image_items: {
-				"1": [true, YES],
+				"'1.0'": [true, YES],
 				"'1'": [true, YES],
-				"1.25": [true, YES],
-				"2.5": [false, 'images for input "2.5" must be an array of paths or image attachments'],
+				"'1.25'": [true, YES],
+				"'2.5'": [false, 'images for input "2.5" must be an array of paths or image attachments'],
 			},
 			unknown_image_error: 'images contains unknown input key "unknown"',
 		});
 		expect(String(one.id)).toMatch(/^jdgb-/);
-		expect(two).toEqual({ rest: [], status: 2, results: ["a", "b"] });
+		expect(two).toEqual({
+			rest: [],
+			status: 2,
+			results: {
+				a: { key: "a", answers: { tests: { type: "bool", bool: 1 } }, error: null, model: "p/smol" },
+				b: { key: "b", answers: { tests: { type: "bool", bool: 0 } }, error: null, model: "p/smol" },
+			},
+			failed: {},
+			dumped: "[]",
+		});
 
 		const imageReport = lines.find(line => line.startsWith("__IMAGE_BLOCKS__"));
 		const imageCaptures = JSON.parse(imageReport?.slice("__IMAGE_BLOCKS__".length) ?? "[]") as Array<{

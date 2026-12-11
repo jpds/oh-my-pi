@@ -29,14 +29,28 @@ describe("Vercel AI Gateway provider", () => {
 				: { data: [{ id: "google/gemini-4-neon", tags: ["tool-use"] }] },
 		);
 		const models = await vercelAiGatewayModelManagerOptions({ apiKey: "revoked", fetch }).fetchDynamicModels?.();
-		expect(models?.map(model => model.id)).toEqual(["google/gemini-4-neon"]);
+		// Bundled judge seeds ride every Vercel discovery result; the discovered
+		// chat row proves the bearer-less retry succeeded.
+		expect(models?.map(model => model.id)).toEqual([
+			"google/gemini-4-neon",
+			"typesafe-ai/jev",
+			"microsoft/microsoft-decision-1",
+			"liquid/d1",
+			"openai/gpt-6-luna-decisions",
+		]);
 		expect(calls.map(call => call.authorization)).toEqual(["Bearer revoked", null]);
 	});
 
 	test.each(["", "   "])("discovers from the default gateway when baseUrl is %p", async baseUrl => {
 		const { fetch, calls } = listFetch([{ id: "google/gemini-4-neon", tags: ["tool-use"] }]);
 		const models = await vercelAiGatewayModelManagerOptions({ baseUrl, fetch }).fetchDynamicModels?.();
-		expect(models?.map(model => model.id)).toEqual(["google/gemini-4-neon"]);
+		expect(models?.map(model => model.id)).toEqual([
+			"google/gemini-4-neon",
+			"typesafe-ai/jev",
+			"microsoft/microsoft-decision-1",
+			"liquid/d1",
+			"openai/gpt-6-luna-decisions",
+		]);
 		expect(calls.map(call => call.url)).toEqual(["https://ai-gateway.vercel.sh/v1/models"]);
 	});
 
