@@ -44,3 +44,10 @@ test("api-level kinds and chat providers' grounding capability", () => {
 	expect(probe("openai", "openai-responses", "gpt-6-luna").webSearch).toBe("openai");
 	expect(probe("openai", "openai-responses", "gpt-realtime-2.1").webSearch).toBeUndefined();
 });
+
+test("treats the local LFM3 chat seed as a reasoning chat model, not a tiny one", () => {
+	const model = buildModel(seedModels("local").find(spec => spec.id === "lfm3-1.7b")!);
+	expect(model.kind).toBe("chat");
+	expect(model.reasoning).toBe(true);
+	expect(model.contextWindow).toBe(262_144);
+});
