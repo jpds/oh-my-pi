@@ -194,7 +194,7 @@ describe("Munito provider support", () => {
 		// The generator, not the seed KDL, decides whether a regen without a live
 		// roster carries the declared default into models.json.
 		const entry = providerEntry("munito");
-		expect(entry?.defaultModel).toBe("qwen/qwen3.8-27b");
+		expect(entry?.defaultModel).toBe("qwen/qwen4-35b-a3b");
 		if (!entry) throw new Error("munito provider entry missing");
 
 		const fallback = bundledSeedRows(entry, [], new Set<string>());

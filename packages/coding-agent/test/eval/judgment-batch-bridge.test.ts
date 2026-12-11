@@ -43,6 +43,7 @@ const YES = { tests: { type: "bool", bool: 1 } } as const;
 const NO = { tests: { type: "bool", bool: 0 } } as const;
 /** Billed amount per mocked judgment attempt; batches sum it into `status().cost`. */
 const REPLY_COST = 0.001;
+const reply = (text: string) => assistant({ text });
 
 const managers = new Set<AsyncJobManager>();
 
@@ -208,12 +209,12 @@ describe("judge_batch bridge", () => {
 		const items = await drain(session, created.id, 5_000);
 		expect(items.find(item => item.key === "0")?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
 		expect(items.find(item => item.key === "1")?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
-		expect(complete).toHaveBeenCalledTimes(2);
+		expect(spy).toHaveBeenCalledTimes(2);
 		for (const [state, original] of [
 			["state-zero", IMAGE_ONE],
 			["state-one", IMAGE_TWO],
 		] as const) {
-			await expectUpscaledImage(completions.find(item => item.prompt.includes(state))?.images, original);
+			await expectUpscaledImage(prompts.find(item => item.prompt.includes(state))?.images, original);
 		}
 	});
 
@@ -222,16 +223,15 @@ describe("judge_batch bridge", () => {
 		try {
 			const brokenPath = path.join(tempDir.path(), "broken.png");
 			await Bun.write(brokenPath, "not an image");
-			const completions: Array<{ prompt: string; images: unknown[] }> = [];
-			const complete = vi.spyOn(ai, "completeSimple").mockImplementation(async (_model, context, options) => {
+			const prompts: Array<{ prompt: string; images: unknown[] }> = [];
+			const spy = vi.spyOn(ai, "completeSimple").mockImplementation(async (_model, context, _options) => {
 				const user = context.messages.find(message => message.role === "user");
 				const content = user?.content;
-				completions.push({
+				prompts.push({
 					prompt: typeof content === "string" ? content : JSON.stringify(content),
 					images: Array.isArray(content) ? content.filter(block => block.type === "image") : [],
 				});
 				const message = reply("tests: yes");
-				options?.onAttempt?.(message);
 				return message;
 			});
 			const { session } = makeSession({ vision: true, jobs: false });
@@ -252,10 +252,10 @@ describe("judge_batch bridge", () => {
 
 			expect(items.find(item => item.key === "valid")?.answers).toEqual({ tests: { type: "bool", bool: 1 } });
 			expect(items.find(item => item.key === "broken")?.error).toContain("invalid judgment image source");
-			expect(complete).toHaveBeenCalledTimes(1);
-			expect(completions).toHaveLength(1);
-			expect(completions[0]?.prompt).toContain("state-valid");
-			await expectUpscaledImage(completions[0]?.images, IMAGE_ONE);
+			expect(spy).toHaveBeenCalledTimes(1);
+			expect(prompts).toHaveLength(1);
+			expect(prompts[0]?.prompt).toContain("state-valid");
+			await expectUpscaledImage(prompts[0]?.images, IMAGE_ONE);
 		} finally {
 			tempDir.removeSync();
 		}
@@ -697,15 +697,24 @@ describe("judge_batch() Python prelude", () => {
 			listanswers: YES,
 			qerr: expect.stringContaining("judge questions must be a dict keyed by id"),
 			image_items: {
-				"1": [true, YES],
+				"'1.0'": [true, YES],
 				"'1'": [true, YES],
-				"1.25": [true, YES],
-				"2.5": [false, 'images for input "2.5" must be an array of paths or image attachments'],
+				"'1.25'": [true, YES],
+				"'2.5'": [false, 'images for input "2.5" must be an array of paths or image attachments'],
 			},
 			unknown_image_error: 'images contains unknown input key "unknown"',
 		});
 		expect(String(one.id)).toMatch(/^jdgb-/);
-		expect(two).toEqual({ rest: [], status: 2, results: ["a", "b"] });
+		expect(two).toEqual({
+			rest: [],
+			status: 2,
+			results: {
+				a: { key: "a", answers: { tests: { type: "bool", bool: 1 } }, error: null, model: "p/smol" },
+				b: { key: "b", answers: { tests: { type: "bool", bool: 0 } }, error: null, model: "p/smol" },
+			},
+			failed: {},
+			dumped: "[]",
+		});
 
 		const imageReport = lines.find(line => line.startsWith("__IMAGE_BLOCKS__"));
 		const imageCaptures = JSON.parse(imageReport?.slice("__IMAGE_BLOCKS__".length) ?? "[]") as Array<{

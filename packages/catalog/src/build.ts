@@ -21,14 +21,12 @@ import {
 	parseDatedCostCards,
 } from "./pricing";
 import {
-	type AntigravityModelWireProfile,
 	type Api,
 	type EffectiveTokenCost,
 	MODEL_KINDS,
 	type JudgmentConfig,
 	type JudgmentUsageMap,
 	type Model,
-	type ModelAccountAccess,
 	type ModelCost,
 	type ModelSpec,
 } from "./types";

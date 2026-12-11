@@ -2815,6 +2815,18 @@ export function vercelAiGatewayModelManagerOptions(
 	};
 }
 
+function appendVercelGatewaySeeds<TApi extends Api>(
+	discovered: readonly ModelSpec<TApi>[] | null,
+	baseUrl: string,
+): readonly ModelSpec<TApi>[] | null {
+	if (discovered === null || discovered.length === 0) return discovered;
+	const foundIds = new Set(discovered.map(model => model.id));
+	const appended = seedModels<TApi>("vercel-ai-gateway")
+		.filter(seed => !foundIds.has(seed.id))
+		.map(seed => ({ ...seed, baseUrl, ...(seed.api === "typesafe" ? { kind: "judge" as const } : {}) }));
+	return appended.length === 0 ? discovered : [...discovered, ...appended];
+}
+
 function kimiSupportsReasoning(entry: OpenAICompatibleModelRecord, modelId: string): boolean {
 	const thinkingType = entry.supports_thinking_type;
 	if (thinkingType === "only" || thinkingType === "both") return true;

@@ -47,7 +47,7 @@ describe("GMI Cloud provider", () => {
 		const index = getBundledModelReferenceIndex();
 		const resold = [...index.exact.values()].find(model => {
 			if (model.provider === "gmi-cloud" || !model.id.includes("/")) return false;
-			if (GMI_CLOUD_SEED_MODELS.some(seed => seed.id === model.id)) return false;
+			if (SEED_IDS.includes(model.id)) return false;
 			const ref = resolveModelReference(model.id, index);
 			return ref?.reasoning === true && ref.thinking?.mode === "effort" && (ref.contextWindow ?? 0) > 0;
 		});
