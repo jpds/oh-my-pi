@@ -879,6 +879,7 @@
 ### Fixed
 
 - The cache miss marker (`display.cacheMissMarker`) now appears on providers that report `cacheRead` but never `cacheWrite`, such as Gemini, Fireworks and the aggregators proxying them; requiring a write had suppressed every miss on those models
+- Added `mnemopi.embeddingCacheDir`, pointing local embedding model loads (and the machine-shared embedding server keyed on them) at a specific fastembed cache dir instead of `~/.omp/cache/fastembed`. Intended for pinned model stores in images or containers: a read-only dir missing model files fails init with a warning rather than downloading, while a writable dir is populated on demand.
 
 ## [19.4.0] - 2026-11-30
 

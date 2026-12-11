@@ -1,6 +1,9 @@
 import { environment, LOCAL_EMBEDDING_ENV, owned } from "./helpers/Umnemopi1";
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import {
 	available,
 	embed,
@@ -276,5 +279,24 @@ describe("optional embeddings", () => {
 			const [found] = await memory.recall(text, 1);
 			expect(found).toMatchObject({ id, dense_score: 1 });
 		}
+	});
+
+	it("initializes the local model from a runtime-scoped cache dir override without creating directories", async () => {
+		using _settings = environment(LOCAL_EMBEDDING_ENV);
+		const pinnedDir = fs.mkdtempSync(path.join(os.tmpdir(), "mnemopi-pinned-"));
+		const defaultDir = getFastembedCacheDir();
+		const observedCacheDirs: Array<string | undefined> = [];
+		setLocalModelInitializerForTests(async options => {
+			observedCacheDirs.push(options.cacheDir);
+			return {
+				embed: streamRows(texts => texts.map(text => [text.length, 1])),
+			};
+		});
+
+		const vectors = await withMnemopiRuntimeOptions({ embeddings: { cacheDir: pinnedDir } }, () => embed(["pinned"]));
+		expect(vectors).toEqual([new Float32Array([6, 1])]);
+		expect(observedCacheDirs).toEqual([pinnedDir]);
+		const seen = fs.readdirSync(path.dirname(defaultDir), { withFileTypes: true }).map(d => d.name);
+		expect(seen.includes(path.basename(pinnedDir))).toBe(false);
 	});
 });
