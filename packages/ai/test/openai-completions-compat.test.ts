@@ -1211,6 +1211,20 @@ it.each([
 	expect(result.content).toEqual([{ type: "text", text: expected }]);
 });
 
+describe("munito prompt_cache_key", () => {
+	const munito = getBundledModel<"openai-completions">("munito", "qwen/qwen3.8-27b");
+
+	it("sends the session-stable prompt_cache_key the routing cache reads", async () => {
+		expect(munito.compat.supportsPromptCacheKey).toBe(true);
+		// Munito caches implicitly: marker fields are outside the tier's
+		// whitelist, so requesting breakpoints would 400.
+		expect(munito.compat.supportsPromptCacheBreakpoints).toBe(false);
+		expect(await capturePayload(munito, undefined, { sessionId: "munito-cache-session" })).toMatchObject({
+			prompt_cache_key: "munito-cache-session",
+		});
+	});
+});
+
 // Qwen 3.6 takes `default` (thinking) or `none`; Qwen 3.8 takes low/medium/high.
 it("sends each Groq Qwen only an effort value Groq accepts", async () => {
 	const qwen36 = getBundledModel<"openai-completions">("groq", "qwen/qwen3.6-27b");

@@ -29,7 +29,7 @@ import {
 } from "@oh-my-pi/pi-catalog/compat/judgment-images";
 import { resolveJudgmentQuestionsMax } from "@oh-my-pi/pi-catalog/compat/judgment-questions";
 import { TYPESAFE_DEFAULT_BASE_URL } from "@oh-my-pi/pi-catalog/discovery";
-import type { Api, FetchImpl } from "@oh-my-pi/pi-catalog/types";
+import type { Api, FetchImpl, JudgmentConfig } from "@oh-my-pi/pi-catalog/types";
 import { $env, isRecord, parseImageMetadata, tryParseJson } from "@oh-my-pi/pi-utils";
 import { type ApiKey, withAuth } from "../auth-retry";
 import * as AIError from "../error";
@@ -60,7 +60,7 @@ import {
 	type Questions,
 	tokenUsage,
 } from "./types";
-import type { JudgmentImageAssets, JudgmentWire } from "./wire";
+import { decorateJudgmentWire, type JudgmentImageAssets, type JudgmentWire } from "./wire";
 export type { JudgmentImageAssets } from "./wire";
 
 export { TYPESAFE_JUDGMENT_ROUTE } from "./systemone";
@@ -221,6 +221,12 @@ export interface NativeJudgeOptions extends NativeJudgeConnection {
 	 * dialects that require explicit opt-in but cannot enable a wire without image support.
 	 */
 	supportsImages?: boolean;
+	/**
+	 * Per-model judgment endpoint overrides (route, type/value key maps, usage
+	 * keys). Only System One dialects accept them; the API's own dialect is used
+	 * verbatim when absent.
+	 */
+	judgment?: JudgmentConfig;
 	/** Catalog-selected image bounds, applied in addition to the wire's transport constraints. */
 	imageInput?: JudgmentImageInput;
 	/** Fields merged over every encoded request body (e.g. OpenRouter `provider` routing preferences). */
@@ -413,7 +419,14 @@ export class NativeJudge implements Judge {
 	constructor(options: NativeJudgeOptions) {
 		this.#apiKey = options.apiKey;
 		this.api = options.api ?? TYPESAFE_PROVIDER;
-		this.#wire = JUDGMENT_WIRES[this.api];
+		const wire = JUDGMENT_WIRES[this.api];
+		if (options.judgment && wire === openaiDecisionsWire) {
+			throw new AIError.ConfigurationError(`${this.api} does not support judgment overrides`);
+		}
+		if (options.judgment?.route !== undefined && wire === workersAiWire) {
+			throw new AIError.ConfigurationError(`${this.api} does not support judgment route override`);
+		}
+		this.#wire = decorateJudgmentWire(wire, options.judgment);
 		this.provider = options.provider ?? TYPESAFE_PROVIDER;
 		this.baseUrl = (options.baseUrl ?? typesafeBaseUrl()).replace(/\/+$/, "");
 		this.model = options.model ?? typesafeModel();
@@ -515,7 +528,10 @@ export class NativeJudge implements Judge {
 		for (const result of results) {
 			if (result === undefined) continue;
 			settled++;
-			Object.assign(answers, result.answers);
+			for (const id in result.answers) {
+				if (!Object.hasOwn(result.answers, id)) continue;
+				answers[id] = result.answers[id];
+			}
 			input += result.usage.input;
 			output += result.usage.output;
 			cost += result.usage.cost.total;
@@ -560,6 +576,7 @@ export class NativeJudge implements Judge {
 		}
 		const answers: Record<string, Answer> = idMap();
 		for (const id in request.questions) {
+			if (!Object.hasOwn(request.questions, id)) continue;
 			const type = request.questions[id].type;
 			if (decoded.refused.includes(id)) {
 				throw new AIError.ProviderResponseError(`${this.label} refused to answer question "${id}"`, {
@@ -661,6 +678,7 @@ export function createNativeJudge(model: Model, connection: NativeJudgeConnectio
 		baseUrl: model.baseUrl,
 		maxQuestions: resolveJudgmentQuestionsMax(model),
 		supportsImages: nativeJudgmentSupportsImages(model),
+		judgment: model.judgment,
 		imageInput: resolveJudgmentImageInput(model),
 		extraBody: openRouterDecisionsBody(model),
 	});

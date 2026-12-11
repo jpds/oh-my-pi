@@ -1,4 +1,11 @@
-import type { Api, Model, ModelSpec, RemoteCompactionConfig, ThinkingConfig } from "@oh-my-pi/pi-ai/types";
+import type {
+	Api,
+	JudgmentConfig,
+	Model,
+	ModelSpec,
+	RemoteCompactionConfig,
+	ThinkingConfig,
+} from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { isVertexExpressOpenAIUrl } from "@oh-my-pi/pi-catalog/hosts";
 import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
@@ -22,6 +29,7 @@ export interface ProviderOverride {
 	authHeader?: boolean;
 	compat?: ModelSpec<Api>["compat"];
 	remoteCompaction?: RemoteCompactionConfig<Api>;
+	judgment?: JudgmentConfig;
 	transport?: Model<Api>["transport"];
 	guardrailIdentifier?: Model<Api>["guardrailIdentifier"];
 	guardrailVersion?: Model<Api>["guardrailVersion"];
@@ -92,7 +100,7 @@ export function mergeDiscoveredModel<TApi extends Api>(
 		ProviderOverride,
 		"baseUrl" | "baseUrlApis" | "headers" | "transport" | "authHeader" | "apiKey"
 	> &
-		Pick<ModelSpec<TApi>, "compat" | "remoteCompaction">,
+		Pick<ModelSpec<TApi>, "compat" | "remoteCompaction" | "judgment">,
 ): Model<TApi> {
 	if (!existing && !providerOverride) return model;
 	const spec = toModelSpec(model);
@@ -109,6 +117,10 @@ export function mergeDiscoveredModel<TApi extends Api>(
 	spec.remoteCompaction = mergeProviderRemoteCompactionConfig(
 		mergeRemoteCompactionConfig(existing?.remoteCompaction, model.remoteCompaction),
 		providerOverride?.remoteCompaction,
+	);
+	spec.judgment = mergeProviderJudgmentConfig(
+		mergeJudgmentConfig(existing?.judgment, model.judgment),
+		providerOverride?.judgment,
 	);
 	const supportsTools = model.supportsTools ?? existing?.supportsTools;
 	if (supportsTools !== undefined) spec.supportsTools = supportsTools;
@@ -222,6 +234,51 @@ export function mergeProviderRemoteCompactionConfig<TApi extends Api>(
 }
 
 /**
+ * Merge per-model judgment overrides over a provider baseline (or base model
+ * value). `undefined` + `undefined` is `undefined`; otherwise a shallow
+ * spread with key-wise merges of `typeMap`, `valueMap`, and `usageMap` so a per-model
+ * `route` does not discard provider `typeMap` entries. Per-model wins.
+ */
+export function mergeJudgmentConfig(
+	base: JudgmentConfig | undefined,
+	override: JudgmentConfig | undefined,
+): JudgmentConfig | undefined {
+	// Clone on the pass-through paths too: every model's maps must own their
+	// objects, or a future in-place mutation corrupts siblings sharing the
+	// provider baseline.
+	if (!base)
+		return override
+			? {
+					...override,
+					...(override.typeMap ? { typeMap: { ...override.typeMap } } : {}),
+					...(override.valueMap ? { valueMap: { ...override.valueMap } } : {}),
+					...(override.usageMap ? { usageMap: { ...override.usageMap } } : {}),
+				}
+			: undefined;
+	if (!override)
+		return {
+			...base,
+			...(base.typeMap ? { typeMap: { ...base.typeMap } } : {}),
+			...(base.valueMap ? { valueMap: { ...base.valueMap } } : {}),
+			...(base.usageMap ? { usageMap: { ...base.usageMap } } : {}),
+		};
+	return {
+		...base,
+		...override,
+		...(base.typeMap || override.typeMap ? { typeMap: { ...base.typeMap, ...override.typeMap } } : {}),
+		...(base.valueMap || override.valueMap ? { valueMap: { ...base.valueMap, ...override.valueMap } } : {}),
+		...(base.usageMap || override.usageMap ? { usageMap: { ...base.usageMap, ...override.usageMap } } : {}),
+	};
+}
+
+export function mergeProviderJudgmentConfig(
+	modelConfig: JudgmentConfig | undefined,
+	providerConfig: JudgmentConfig | undefined,
+): JudgmentConfig | undefined {
+	return mergeJudgmentConfig(providerConfig, modelConfig);
+}
+
+/**
  * The patchable subset of `Model` fields shared by `modelOverrides` entries,
  * custom model definitions, and parsed custom-model overlays. `undefined`
  * always means "leave the base value alone".
@@ -253,6 +310,7 @@ export interface ModelPatch {
 	contextPromotionTarget?: string;
 	compactionModel?: string;
 	remoteCompaction?: RemoteCompactionConfig<Api>;
+	judgment?: JudgmentConfig;
 	premiumMultiplier?: number;
 	voice?: string;
 	speechFormats?: Model<Api>["speechFormats"];
@@ -298,6 +356,9 @@ export function applyModelPatch(base: Model<Api>, patch: ModelPatch, transport: 
 	if (patch.compactionModel !== undefined) result.compactionModel = patch.compactionModel;
 	if (patch.remoteCompaction !== undefined) {
 		result.remoteCompaction = mergeRemoteCompactionConfig(base.remoteCompaction, patch.remoteCompaction);
+	}
+	if (patch.judgment !== undefined) {
+		result.judgment = mergeJudgmentConfig(base.judgment, patch.judgment);
 	}
 	if (patch.premiumMultiplier !== undefined) result.premiumMultiplier = patch.premiumMultiplier;
 	if (patch.voice !== undefined) result.voice = patch.voice;
