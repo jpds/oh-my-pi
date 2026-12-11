@@ -192,11 +192,6 @@ type StrictConfigReadResult = {
 	settings: RawSettings;
 	shellPathSource: string | undefined;
 };
-	settings: RawSettings;
-	shellPathSource: string | undefined;
-	/** Ordered inputs retained only when an overlay can be the main config. */
-	writableSources?: readonly ConfigOverlaySource[];
-};
 
 /** Strict config-file family: `--config`/`PI_CONFIG_FILES` overlays vs declarative config files. */
 type StrictConfigKind = "overlay" | "declarative";
@@ -1841,7 +1836,7 @@ export class Settings {
 				this.#readStrictConfigFiles(this.#configDeclarativeFiles, "declarative", false),
 				this.#readExistingMainYaml(false),
 				this.#readProjectSettings(false, { rejectNewWarnings: keepLastGood }),
-				this.#readStrictConfigFiles(this.#configFiles, "overlay", false),
+				this.#readConfigOverlays(false),
 			]);
 			if (mutationGeneration !== this.#persistedMutationGeneration) continue;
 			for (const result of [declarativeResult, globalResult, projectResult, overlayResult]) {
@@ -3174,9 +3169,6 @@ export class Settings {
 			if (Object.hasOwn(layer, "shellPath")) shellPathSource = filePath;
 		}
 		return { settings, shellPathSource };
-	}
-		}
-		return { settings, shellPathSource, writableSources };
 	}
 
 	#writableConfigOverlay(global: RawSettings, source?: string): ConfigOverlayReadResult | undefined {
