@@ -1,7 +1,7 @@
 // Munito (api.munito.ai): EU-hosted open-model inference; see https://docs.munito.ai.
 
 provider "munito" {
-	default-model "qwen/qwen3.8-27b"
+	default-model "qwen/qwen4-35b-a3b"
 	env "MUNITO_API_KEY"
 	// A retired id would otherwise linger as a dead bundled row.
 	dynamic-models-authoritative #true
@@ -10,11 +10,11 @@ provider "munito" {
 
 	// A regen without `/models` must still resolve the default at boot.
 	seed api="openai-completions" base-url="https://api.munito.ai/inference/v1" bundle="fallback" {
-		model "qwen/qwen3.8-27b" name="Qwen3.8 27B" {
+		model "qwen/qwen4-35b-a3b" name="Qwen4 35B A3B" {
 			reasoning #true
 			input "text" "image"
 			cost input=0 output=0 cache-read=0 cache-write=0
-			limits context=1001536 max-tokens=32768
+			limits context=1048576 max-tokens=262144
 			supports-tools #true
 		}
 		model "google/gemma-4-12b" name="Gemma 4 12B" {
@@ -72,7 +72,7 @@ provider "munito" {
 	// before discovery, but an authoritative `/models` snapshot rebases them
 	// onto the configured endpoint and retires ids it stops serving
 	// (`dynamicRunnerRowsAuthoritative` in `munitoModelManagerOptions`).
-	models "perplexity-ai/pplx-decider-v1.2" "blockbrain/cygnet" {
+	models "perplexity-ai/pplx-decider-v1.3" "blockbrain/cygnet" {
 		kind "judge"
 	}
 }
